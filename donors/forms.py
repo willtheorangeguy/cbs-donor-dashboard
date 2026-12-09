@@ -1,4 +1,4 @@
-from datetime import date
+from copy import deepcopy
 from zoneinfo import available_timezones
 
 from django import forms
@@ -31,14 +31,30 @@ class DonationForm(forms.Form):
 
 
 class MetricForm(forms.Form):
-    def __init__(self, *args, metric, manual=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        field = DonationForm.base_fields[metric]
-        import copy
+    donated_on = forms.DateField(
+        label="Donation date", required=False,
+        widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+    )
+    kind = forms.ChoiceField(
+        label="Donation type", required=False, choices=[("", "Unspecified"), *DonationType.choices],
+    )
 
-        self.fields[metric] = copy.deepcopy(field)
-        if manual is not None:
-            self.initial[metric] = display_value(metric, manual)
+    def __init__(self, *args, metric, value, record=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.metric = metric
+        self.fields[metric] = deepcopy(DonationForm.base_fields[metric])
+        if value is not None:
+            self.initial[metric] = display_value(metric, value)
+        if record:
+            del self.fields["kind"]
+            if record.source_key:
+                del self.fields["donated_on"]
+            else:
+                self.initial["donated_on"] = record.donated_on
+                self.fields["donated_on"].help_text = "Changing the date moves every measurement on this donation."
+        else:
+            self.fields["donated_on"].help_text = "Add the date of your donation to plot this value in the chart."
+        self.order_fields([metric, "donated_on", "kind"])
 
     def clean(self):
         values = super().clean()
@@ -48,6 +64,11 @@ class MetricForm(forms.Form):
             values["bleed_time"] = minutes * 60 + seconds
         elif "bleed_time" in values:
             values["bleed_time"] = None
+        if "kind" in values:
+            if values["kind"] and not values.get("donated_on"):
+                self.add_error("donated_on", "Enter the date of the donation.")
+            elif values.get("donated_on") and self.metric in values and values[self.metric] is None:
+                self.add_error(self.metric, "Enter a value to save a dated reading.")
         return values
 
 
