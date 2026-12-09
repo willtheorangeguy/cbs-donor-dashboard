@@ -51,32 +51,52 @@
 
 <section aria-labelledby="metrics-title">
   <div class="section-head">
-    <h2 id="metrics-title" class="section-title">Donation metrics</h2>
+    <h2 id="metrics-title" class="section-title">Donation trends</h2>
     <form method="get" class="filter">
       <label for="donation-type">History and charts</label>
       <select id="donation-type" name="type">
         <option value="">All donation types</option>
         {% for value, label in types %}<option value="{{ value }}" {% if value == kind %}selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
+      <label for="trend-period">Date range</label>
+      <select id="trend-period" name="period">
+        {% for key, label in periods %}<option value="{{ key }}" {% if key == period %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
       <button>Apply</button>
     </form>
   </div>
-  <div class="tiles">
+  {% if not has_trends and not kind and period == 'all' %}
+  <p class="trend-intro">Use a pencil button to date an existing reading, or <a href="{% url 'add_donation' %}">add a dated donation</a>.</p>
+  {% endif %}
+  <div class="trend-grid">
     {% for metric in metrics %}
-    <article class="card metric">
+    <article class="card metric" aria-labelledby="{{ metric.key }}-title">
       <div class="card-top">
-        <h3>{{ metric.title }}</h3>
-        <a class="edit" title="Edit {{ metric.title|lower }}" aria-label="Edit {{ metric.title|lower }}" href="{% url 'edit_metric' metric.key %}">✎</a>
+        <h3 id="{{ metric.key }}-title">{{ metric.title }}</h3>
+        <a class="edit" title="Edit {{ metric.title|lower }}" aria-label="Edit {{ metric.title|lower }}" href="{% if metric.donation_id %}{% url 'edit_donation_metric' metric.donation_id metric.key %}{% else %}{% url 'edit_metric' metric.key %}{% endif %}">✎</a>
       </div>
       {% if metric.source %}
       <p class="metric-number">{{ metric.display }} <span>{{ metric.unit }}</span></p>
-      <p class="footnote">{% if metric.source == 'manual' %}Manual{% else %}CBS{% endif %}{% if metric.date %} · {{ metric.date|date:"M j, Y" }}{% endif %}</p>
+      <p class="footnote">{% if kind or period != 'all' %}Latest overall · {% endif %}{% if metric.source == 'manual' %}Manual{% else %}CBS{% endif %} · {% if metric.date %}{{ metric.date|date:"M j, Y" }}{% else %}Undated{% endif %}</p>
       {% else %}
       <p class="unavailable">Unavailable</p>
       {% endif %}
-      <div class="chart" data-chart="{{ metric.key }}" aria-label="{{ metric.title }} trend">
-        <canvas aria-hidden="true"></canvas>
-        <p class="chart-empty">Dated measurements will appear here.</p>
+      <div class="chart" data-chart="{{ metric.key }}" data-unit="{{ metric.unit }}">
+        {% if metric.reading_count %}
+        <p class="chart-count">{{ metric.reading_count }} dated reading{{ metric.reading_count|pluralize }} · {{ metric.unit }}</p>
+        <div class="chart-plot" aria-hidden="true"><canvas></canvas></div>
+        <div class="chart-controls" hidden>
+          <output aria-live="polite" class="chart-reading"></output>
+          <div class="chart-navigation">
+            <button type="button" data-reading-step="-1" aria-label="Earlier {{ metric.title|lower }} reading">Earlier</button>
+            <button type="button" data-reading-step="1" aria-label="Later {{ metric.title|lower }} reading">Later</button>
+          </div>
+        </div>
+        {% else %}
+        <div class="chart-empty">
+          <p>{% if kind or period != 'all' %}No dated readings match these filters.{% else %}No dated readings yet.{% endif %}</p>
+        </div>
+        {% endif %}
       </div>
       {{ metric.chart|json_script:metric.key }}
     </article>
@@ -105,10 +125,10 @@
       </table>
     </div>
     <nav class="history-pages" aria-label="Donation history pages">
-      {% if history_page.has_previous %}<a href="?type={{ kind|urlencode }}&page={{ history_page.previous_page_number }}">Previous</a>{% endif %}
-      {% if history_page.has_next %}<a href="?type={{ kind|urlencode }}&page={{ history_page.next_page_number }}">Next</a>{% endif %}
+      {% if history_page.has_previous %}<a href="?type={{ kind|urlencode }}&amp;period={{ period|urlencode }}&amp;page={{ history_page.previous_page_number }}">Previous</a>{% endif %}
+      {% if history_page.has_next %}<a href="?type={{ kind|urlencode }}&amp;period={{ period|urlencode }}&amp;page={{ history_page.next_page_number }}">Next</a>{% endif %}
     </nav>
-    {% else %}<p>No dated donations {{ kind|yesno:"of this type,recorded" }}.</p>{% endif %}
+    {% else %}<p>{% if kind or period != 'all' %}No dated donations match these filters.{% else %}No dated donations recorded.{% endif %}</p>{% endif %}
   </section>
   <section class="card panel" aria-labelledby="appointment-title">
     <h2 id="appointment-title">Upcoming appointments</h2>

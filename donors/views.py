@@ -1,5 +1,6 @@
 from datetime import timedelta
 import secrets
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.contrib import messages
@@ -20,6 +21,13 @@ from .forms import DashboardImportForm, DonationForm, MetricForm, NextDateForm, 
 from .jobs import ACTIVE, disconnect, enqueue, lock_owner
 from .models import ApiToken, Appointment, Donation, DonationType, DonorSettings, Eligibility, Invite, MetricSnapshot, SyncJob
 from .portal import dashboard_data
+
+
+TREND_PERIODS = {
+    "all": ("All time", None),
+    "90d": ("Last 90 days", 90),
+    "365d": ("Last 365 days", 365),
+}
 
 
 def rate_limit(request, action):
@@ -68,23 +76,32 @@ def dashboard(request):
     kind = request.GET.get("type", "")
     kind = kind if kind in DonationType.values else ""
     records = all_records.filter(kind=kind) if kind else all_records
+    period = request.GET.get("period", "all")
+    period = period if period in TREND_PERIODS else "all"
+    zone = donor_timezone(request.user)
+    days = TREND_PERIODS[period][1]
+    if days is not None:
+        today = timezone.localdate(timezone=ZoneInfo(zone))
+        records = records.filter(donated_on__range=(today - timedelta(days=days - 1), today))
     page = Paginator(records, 25).get_page(request.GET.get("page"))
-    history = list(records[:300])
+    history = list(records.order_by("donated_on", "id"))
     current = []
     for metric, (label, unit, _) in METRICS.items():
         latest = latest_reading(request.user, all_records, metric)
         chart = []
-        for record in reversed(history):
+        for record in history:
             measurement = reading(record, metric)
             chart.append({
                 "date": record.donated_on.isoformat(), "value": measurement["value"] if measurement else None,
-                "display": display_value(metric, measurement["value"]) if measurement else "Unavailable",
+                "source": measurement["source"] if measurement else None,
+                "type": record.get_kind_display(),
             })
         current.append({
             "key": metric, "title": label, "unit": "min:sec" if metric == "bleed_time" else unit,
             "display": display_value(metric, latest["value"] if latest else None),
             "source": latest["source"] if latest else None, "date": latest["observed_on"] if latest else None,
-            "chart": chart,
+            "donation_id": latest["donation_id"] if latest else None,
+            "chart": chart, "reading_count": sum(point["value"] is not None for point in chart),
         })
     rows = []
     for record in page:
@@ -101,8 +118,10 @@ def dashboard(request):
     )[:10]
     return render(request, "dashboard.html", {
         "metrics": current, "eligibility": list(eligibility_for(request.user)),
+        "has_trends": any(metric["reading_count"] for metric in current),
         "history": rows, "history_page": page, "appointments": appointments, "sync": sync_data(request.user),
-        "types": DonationType.choices, "kind": kind, "timezone": donor_timezone(request.user),
+        "types": DonationType.choices, "kind": kind, "timezone": zone,
+        "periods": [(key, label) for key, (label, _) in TREND_PERIODS.items()], "period": period,
         "can_connect": bool(settings.BROWSER_BRIDGE_URL and settings.BROWSER_BRIDGE_KEY),
     })
 
@@ -112,12 +131,65 @@ def add_donation(request):
     form = DonationForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         values = {metric: form.cleaned_data[metric] for metric in METRICS if form.cleaned_data[metric] is not None}
-        Donation.objects.create(
-            owner=request.user, donated_on=form.cleaned_data["donated_on"],
-            kind=form.cleaned_data["kind"], manual_values=values,
-        )
+        with transaction.atomic():
+            lock_owner(request.user.pk)
+            Donation.objects.create(
+                owner=request.user, donated_on=form.cleaned_data["donated_on"],
+                kind=form.cleaned_data["kind"], manual_values=values,
+            )
         return redirect("dashboard")
     return render(request, "form.html", {"title": "Add donation", "form": form, "back": "/"})
+
+
+def donation_for_reading(owner, day, kind):
+    records = Donation.objects.filter(owner=owner, donated_on=day).select_for_update()
+    if kind:
+        matches = list(records.filter(kind=kind)[:2])
+        if not matches:
+            matches = list(records.filter(kind="", source_key="")[:2])
+    else:
+        matches = list(records[:2])
+    if len(matches) > 1:
+        return None
+    if matches:
+        record = matches[0]
+        if kind and not record.kind:
+            record.kind = kind
+            record.save(update_fields=["kind"])
+        return record
+    return Donation.objects.create(owner=owner, donated_on=day, kind=kind)
+
+
+@transaction.atomic
+def save_metric_edit(owner, metric, form, record):
+    lock_owner(owner.pk)
+    value = form.cleaned_data[metric]
+    day = form.cleaned_data.get("donated_on")
+    if record:
+        donation = get_object_or_404(Donation.objects.select_for_update(), owner=owner, pk=record.pk)
+    elif day:
+        donation = donation_for_reading(owner, day, form.cleaned_data["kind"])
+        if donation is None:
+            form.add_error("donated_on", "Several donations match this date. Choose the type or edit the reading in Donation history.")
+            return False
+    else:
+        snapshot, _ = MetricSnapshot.objects.get_or_create(owner=owner, metric=metric)
+        snapshot.manual_value = value if value != snapshot.value else None
+        snapshot.save(update_fields=["manual_value"])
+        return True
+
+    if value is None or (metric not in donation.manual_values and value == getattr(donation, metric)):
+        donation.manual_values.pop(metric, None)
+    else:
+        donation.manual_values[metric] = value
+    fields = ["manual_values"]
+    if record and day and not donation.source_key:
+        donation.donated_on = day
+        fields.append("donated_on")
+    donation.save(update_fields=fields)
+    if not record:
+        MetricSnapshot.objects.filter(owner=owner, metric=metric).update(manual_value=None)
+    return True
 
 
 @login_required
@@ -125,26 +197,10 @@ def edit_metric(request, metric, donation_id=None):
     if metric not in METRICS:
         raise Http404
     owner = request.user
-    if donation_id:
-        record = get_object_or_404(Donation, owner=owner, pk=donation_id)
-        manual = record.manual_values.get(metric)
-    else:
-        snapshot = MetricSnapshot.objects.filter(owner=owner, metric=metric).first()
-        manual = snapshot.manual_value if snapshot else None
-    form = MetricForm(request.POST or None, metric=metric, manual=manual)
-    if request.method == "POST" and form.is_valid():
-        value = form.cleaned_data[metric]
-        with transaction.atomic():
-            lock_owner(owner.pk)
-            if donation_id:
-                current = get_object_or_404(Donation.objects.select_for_update(), owner=owner, pk=donation_id)
-                if value is None:
-                    current.manual_values.pop(metric, None)
-                else:
-                    current.manual_values[metric] = value
-                current.save(update_fields=["manual_values"])
-            else:
-                MetricSnapshot.objects.update_or_create(owner=owner, metric=metric, defaults={"manual_value": value})
+    record = get_object_or_404(Donation, owner=owner, pk=donation_id) if donation_id else None
+    measurement = reading(record, metric) if record else latest_reading(owner, Donation.objects.filter(owner=owner), metric)
+    form = MetricForm(request.POST or None, metric=metric, value=measurement["value"] if measurement else None, record=record)
+    if request.method == "POST" and form.is_valid() and save_metric_edit(owner, metric, form, record):
         return redirect("dashboard")
     return render(request, "form.html", {
         "form": form, "title": f"Edit {METRICS[metric][0].lower()}",
