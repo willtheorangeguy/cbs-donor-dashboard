@@ -1,0 +1,33 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Donor Dashboard{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'styles.css' %}">
+  {% block scripts %}{% endblock %}
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="{% url 'dashboard' %}">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Donor Dashboard</span>
+      </a>
+      {% if user.is_authenticated %}
+      <nav aria-label="Main">
+        <a href="{% url 'dashboard' %}">Overview</a>
+        <a href="{% url 'tokens' %}">API</a>
+        <a href="{% url 'preferences' %}">Preferences</a>
+        {% if user.is_staff %}<a href="{% url 'access' %}">Access</a>{% endif %}
+        <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="plain">Sign out</button></form>
+      </nav>
+      {% endif %}
+    </div>
+  </header>
+  <main class="layout {% block layout_class %}{% endblock %}">
+    {% for message in messages %}<div class="notice" role="status">{{ message }}</div>{% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

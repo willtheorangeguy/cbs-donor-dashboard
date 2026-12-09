@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Access · Donor Dashboard{% endblock %}
+{% block layout_class %}narrow{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Donor access</h1></div></div>
+<section class="card form-card">
+  <h2>Invite a donor</h2>
+  <p>Invitation codes expire in three days and can be used once.</p>
+  {% if code %}<code class="secret">{{ code }}</code>{% endif %}
+  <form method="post">{% csrf_token %}<button class="primary">Generate invitation</button></form>
+</section>
+<section class="card panel">
+  <h2>Accounts</h2>
+  {% for account in users %}
+  <div class="list-item">
+    <div><strong>{{ account.username }}</strong><p>{% if account.is_staff %}Administrator{% elif account.is_active %}Active{% else %}Disabled{% endif %}</p></div>
+    {% if not account.is_staff %}
+    <form method="post" action="{% url 'toggle_user' account.id %}">{% csrf_token %}<button>{% if account.is_active %}Disable{% else %}Enable{% endif %}</button></form>
+    {% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endblock %}

@@ -1,0 +1,76 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: donor_dashboard
+      POSTGRES_USER: dashboard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/setup.py first}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U dashboard -d donor_dashboard"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks: [database]
+  migrate:
+    build:
+      context: .
+      target: web
+    command: [python, manage.py, migrate, --noinput]
+    environment: &app_env
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Run scripts/setup.py first}
+      POSTGRES_HOST: db
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8080}
+      PYTHONTZPATH: ""
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [database]
+  web:
+    build:
+      context: .
+      target: web
+    init: true
+    restart: unless-stopped
+    environment:
+      <<: *app_env
+      BROWSER_BRIDGE_URL: ws://worker:8765
+      BROWSER_BRIDGE_KEY: ${BROWSER_BRIDGE_KEY:?Run scripts/setup.py first}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8080}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [frontend, database, bridge]
+  worker:
+    build:
+      context: .
+      target: worker
+    init: true
+    restart: unless-stopped
+    shm_size: 512m
+    security_opt:
+      - seccomp=./docker/chromium-seccomp.json
+      - no-new-privileges:true
+    environment:
+      <<: *app_env
+      BROWSER_BRIDGE_KEY: ${BROWSER_BRIDGE_KEY}
+      CBS_SESSION_KEY: ${CBS_SESSION_KEY:?Run scripts/setup.py first}
+      SYNC_INTERVAL_HOURS: ${SYNC_INTERVAL_HOURS:-24}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [database, bridge, egress]
+networks:
+  frontend: {}
+  database:
+    internal: true
+  bridge:
+    internal: true
+  egress: {}
+volumes:
+  postgres_data:

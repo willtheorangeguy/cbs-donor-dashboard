@@ -1,0 +1,265 @@
+openapi: 3.1.0
+info:
+  title: Donor Dashboard API
+  version: 1.0.0
+  description: Read-only access to a donor's local Canadian Blood Services data.
+servers:
+  - url: /
+security:
+  - bearerToken: []
+paths:
+  /api/v1/hemoglobin:
+    get:
+      operationId: hemoglobin
+      summary: Get hemoglobin readings in g/L
+      description: Requires the hemoglobin scope.
+      parameters: &historyParameters
+        - $ref: '#/components/parameters/Type'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses: &metricResponses
+        '200':
+          description: Latest reading and filtered, paginated dated history. Filters apply to history.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Metric'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /api/v1/bleed-time:
+    get:
+      operationId: bleedTime
+      summary: Get bleed-time readings in seconds
+      description: Requires the bleed-time scope.
+      parameters: *historyParameters
+      responses: *metricResponses
+  /api/v1/collection-volume:
+    get:
+      operationId: collectionVolume
+      summary: Get collection-volume readings in mL
+      description: Requires the collection-volume scope.
+      parameters: *historyParameters
+      responses: *metricResponses
+  /api/v1/donations:
+    get:
+      operationId: donations
+      description: Requires the donations scope and returns all three metrics when available.
+      parameters: *historyParameters
+      responses:
+        '200':
+          description: Paginated donations, newest donation date first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results, next_offset]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Donation'
+                  next_offset:
+                    $ref: '#/components/schemas/NextOffset'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /api/v1/eligibility:
+    get:
+      operationId: eligibility
+      description: Requires the eligibility scope. Days remaining are calculated in the donor's time zone.
+      responses:
+        '200':
+          description: One result for each of blood, plasma, and platelets.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Eligibility'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /api/v1/appointments:
+    get:
+      operationId: appointments
+      description: Requires the appointments scope. Retains confirmed cancellations and removals.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+        - name: changed_since
+          in: query
+          description: Include records updated after this timestamp and sort by update time. Pass a UTC offset.
+          schema: {type: string, format: date-time}
+      responses:
+        '200':
+          description: Paginated appointments. Default order is appointment start time.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results, next_offset]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Appointment'
+                  next_offset:
+                    $ref: '#/components/schemas/NextOffset'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /api/v1/sync-status:
+    get:
+      operationId: syncStatus
+      description: Requires the sync-status scope.
+      responses:
+        '200':
+          description: Connection status and timestamps.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, label, last_attempt_at, last_success_at, detail, job]
+                properties:
+                  status: {enum: [disconnected, connected, needs_sign_in, portal_rejected, partial, error]}
+                  label: {type: string}
+                  last_attempt_at: {type: [string, 'null'], format: date-time}
+                  last_success_at: {type: [string, 'null'], format: date-time}
+                  detail: {type: string}
+                  job: {enum: [queued, running, done, failed, cancelled, null]}
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    bearerToken:
+      type: http
+      scheme: bearer
+  parameters:
+    Type:
+      name: type
+      in: query
+      schema:
+        $ref: '#/components/schemas/DonationType'
+    From:
+      name: from
+      in: query
+      description: Inclusive donation date.
+      schema: {type: string, format: date}
+    To:
+      name: to
+      in: query
+      description: Inclusive donation date.
+      schema: {type: string, format: date}
+    Limit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+    Offset:
+      name: offset
+      in: query
+      schema: {type: integer, minimum: 0, default: 0}
+  responses:
+    Error:
+      description: Invalid input, missing credentials, or missing scope.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: {type: string}
+  schemas:
+    DonationType:
+      enum: [blood, plasma, platelets]
+    NextOffset:
+      type: [integer, 'null']
+    Reading:
+      type: object
+      required: [value, unit, source, observed_on, observed_at, donation_id]
+      properties:
+        value: {type: integer, minimum: 0}
+        unit: {enum: [g/L, seconds, mL]}
+        source: {enum: [cbs, manual]}
+        observed_on: {type: [string, 'null'], format: date}
+        observed_at:
+          type: [string, 'null']
+          format: date-time
+          description: Retrieval time for a CBS dashboard snapshot. Donation date is reported separately when known.
+        donation_id: {type: [string, 'null'], format: uuid}
+    OptionalReading:
+      anyOf:
+        - $ref: '#/components/schemas/Reading'
+        - type: 'null'
+    Metric:
+      type: object
+      required: [latest, history]
+      properties:
+        latest:
+          $ref: '#/components/schemas/OptionalReading'
+        history:
+          type: object
+          required: [results, next_offset]
+          properties:
+            results:
+              type: array
+              items:
+                $ref: '#/components/schemas/Reading'
+            next_offset:
+              $ref: '#/components/schemas/NextOffset'
+    Donation:
+      type: object
+      required: [id, donated_on, type, hemoglobin, bleed_time, collection_volume]
+      properties:
+        id: {type: string, format: uuid}
+        donated_on: {type: string, format: date}
+        type: {enum: [blood, plasma, platelets, null]}
+        hemoglobin:
+          $ref: '#/components/schemas/OptionalReading'
+        bleed_time:
+          $ref: '#/components/schemas/OptionalReading'
+        collection_volume:
+          $ref: '#/components/schemas/OptionalReading'
+    Eligibility:
+      type: object
+      required: [type, label, next_date, days_remaining, source, observed_at]
+      properties:
+        type:
+          $ref: '#/components/schemas/DonationType'
+        label: {type: string}
+        next_date: {type: [string, 'null'], format: date}
+        days_remaining: {type: [integer, 'null'], minimum: 0}
+        source: {enum: [cbs, manual, null]}
+        observed_at: {type: [string, 'null'], format: date-time}
+    Appointment:
+      type: object
+      required: [id, type, type_label, starts_at, local_start, timezone, location, status, updated_at, source]
+      properties:
+        id: {type: string, format: uuid}
+        type: {enum: [blood, plasma, platelets, null]}
+        type_label: {type: [string, 'null']}
+        starts_at: {type: string, format: date-time}
+        local_start: {type: string, format: date-time}
+        timezone: {type: string}
+        location: {type: [string, 'null']}
+        status: {enum: [scheduled, cancelled, removed]}
+        updated_at: {type: string, format: date-time}
+        source: {const: cbs}

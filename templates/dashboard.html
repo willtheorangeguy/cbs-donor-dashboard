@@ -1,0 +1,124 @@
+{% extends "base.html" %}{% load static tz %}
+{% block scripts %}<script src="{% static 'charts.js' %}" defer></script>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Donation overview</h1><p>Your Canadian Blood Services records</p></div>
+  <a class="button primary" href="{% url 'add_donation' %}">Add donation</a>
+</div>
+
+<section class="sync-bar" aria-labelledby="cbs-title">
+  <div>
+    <h2 id="cbs-title">Canadian Blood Services</h2>
+    <p>{{ sync.label }}{% if sync.last_success_at %} · Updated {{ sync.last_success_at|timezone:timezone|date:"M j, Y, g:i a" }}{% endif %}</p>
+    {% if sync.job == 'queued' or sync.job == 'running' %}<p>Sync in progress. Refresh this page to check again.</p>{% endif %}
+    {% if sync.detail %}<p>{{ sync.detail }}</p>{% endif %}
+  </div>
+  <div class="actions">
+    <a class="button" href="{% url 'import_dashboard' %}">Import dashboard text</a>
+    {% if can_connect %}
+    {% if sync.status == 'connected' or sync.status == 'partial' or sync.status == 'error' %}
+    <form method="post" action="{% url 'sync_now' %}">{% csrf_token %}<button>Sync now</button></form>
+    {% endif %}
+    <form method="post" action="{% url 'connect' %}">{% csrf_token %}<button>{% if sync.status == 'disconnected' %}Connect CBS{% else %}Reconnect CBS{% endif %}</button></form>
+    {% if sync.status != 'disconnected' %}
+    <form method="post" action="{% url 'disconnect_cbs' %}">{% csrf_token %}<button class="plain">Disconnect</button></form>
+    {% endif %}
+    {% endif %}
+  </div>
+</section>
+
+<section aria-labelledby="eligibility-title">
+  <h2 id="eligibility-title" class="section-title">Next donation</h2>
+  <div class="tiles eligibility">
+    {% for item in eligibility %}
+    <article class="card">
+      <div class="card-top">
+        <h3>{{ item.label }}</h3>
+        <a class="edit" title="Edit {{ item.label }} date" aria-label="Edit {{ item.label }} date" href="{% url 'edit_eligibility' item.type %}">✎</a>
+      </div>
+      {% if item.days_remaining == None %}
+      <p class="unavailable">Unavailable</p>
+      {% elif item.days_remaining == 0 %}
+      <p class="unavailable">Waiting period ended</p>
+      {% else %}
+      <p class="metric-number">{{ item.days_remaining }} <span>day{{ item.days_remaining|pluralize }}</span></p>
+      {% endif %}
+      {% if item.next_date %}<p class="footnote">{{ item.next_date|date:"l, M j, Y" }}{% if item.source == 'manual' %} · Manual{% endif %}</p>{% endif %}
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+<section aria-labelledby="metrics-title">
+  <div class="section-head">
+    <h2 id="metrics-title" class="section-title">Donation metrics</h2>
+    <form method="get" class="filter">
+      <label for="donation-type">History and charts</label>
+      <select id="donation-type" name="type">
+        <option value="">All donation types</option>
+        {% for value, label in types %}<option value="{{ value }}" {% if value == kind %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <button>Apply</button>
+    </form>
+  </div>
+  <div class="tiles">
+    {% for metric in metrics %}
+    <article class="card metric">
+      <div class="card-top">
+        <h3>{{ metric.title }}</h3>
+        <a class="edit" title="Edit {{ metric.title|lower }}" aria-label="Edit {{ metric.title|lower }}" href="{% url 'edit_metric' metric.key %}">✎</a>
+      </div>
+      {% if metric.source %}
+      <p class="metric-number">{{ metric.display }} <span>{{ metric.unit }}</span></p>
+      <p class="footnote">{% if metric.source == 'manual' %}Manual{% else %}CBS{% endif %}{% if metric.date %} · {{ metric.date|date:"M j, Y" }}{% endif %}</p>
+      {% else %}
+      <p class="unavailable">Unavailable</p>
+      {% endif %}
+      <div class="chart" data-chart="{{ metric.key }}" aria-label="{{ metric.title }} trend">
+        <canvas aria-hidden="true"></canvas>
+        <p class="chart-empty">Dated measurements will appear here.</p>
+      </div>
+      {{ metric.chart|json_script:metric.key }}
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+<div class="tables">
+  <section class="card panel" aria-labelledby="history-title">
+    <h2 id="history-title">Donation history</h2>
+    {% if history %}
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Date</th><th>Type</th><th>Hemoglobin</th><th>Bleed time</th><th>Volume</th></tr></thead>
+        <tbody>
+        {% for row in history %}
+          <tr>
+            <th scope="row">{{ row.record.donated_on|date:"M j, Y" }}</th>
+            <td>{{ row.record.get_kind_display|default:"Unavailable" }}</td>
+            {% for measure in row.measurements %}
+            <td><a class="cell-edit" href="{% url 'edit_donation_metric' row.record.id measure.key %}">{{ measure.display }} <span aria-hidden="true">✎</span><span class="sr-only">Edit {{ measure.key }}</span></a>{% if measure.source == 'manual' %}<small>Manual</small>{% endif %}</td>
+            {% endfor %}
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <nav class="history-pages" aria-label="Donation history pages">
+      {% if history_page.has_previous %}<a href="?type={{ kind|urlencode }}&page={{ history_page.previous_page_number }}">Previous</a>{% endif %}
+      {% if history_page.has_next %}<a href="?type={{ kind|urlencode }}&page={{ history_page.next_page_number }}">Next</a>{% endif %}
+    </nav>
+    {% else %}<p>No dated donations {{ kind|yesno:"of this type,recorded" }}.</p>{% endif %}
+  </section>
+  <section class="card panel" aria-labelledby="appointment-title">
+    <h2 id="appointment-title">Upcoming appointments</h2>
+    {% for appointment in appointments %}
+    <article class="appointment">
+      <h3>{{ appointment.get_kind_display|default:"Donation appointment" }}</h3>
+      <p>{{ appointment.starts_at|timezone:appointment.timezone|date:"l, M j, Y, g:i a T" }}</p>
+      {% if appointment.location %}<p>{{ appointment.location }}</p>{% endif %}
+    </article>
+    {% empty %}<p>No upcoming appointments synced.</p>{% endfor %}
+  </section>
+</div>
+{% endblock %}

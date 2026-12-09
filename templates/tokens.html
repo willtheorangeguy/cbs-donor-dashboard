@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}API · Donor Dashboard{% endblock %}
+{% block layout_class %}narrow{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>API tokens</h1><p><a href="{% url 'openapi' %}">OpenAPI reference</a></p></div></div>
+{% if secret %}
+<div class="notice" role="status"><strong>Copy your token now.</strong> It is only shown once.<code class="secret">{{ secret }}</code></div>
+{% endif %}
+<section class="card form-card">
+  <h2>Create a token</h2>
+  <form method="post" class="stack">
+    {% csrf_token %}
+    {{ form.as_div }}
+    <button class="primary">Create token</button>
+  </form>
+</section>
+<section class="card panel">
+  <h2>Active tokens</h2>
+  {% for token in tokens %}
+  <div class="list-item">
+    <div><strong>{{ token.name }}</strong><p>{{ token.scopes|join:", " }}</p></div>
+    <form method="post" action="{% url 'revoke' token.id %}">{% csrf_token %}<button>Revoke</button></form>
+  </div>
+  {% empty %}<p>No active tokens.</p>{% endfor %}
+</section>
+{% endblock %}

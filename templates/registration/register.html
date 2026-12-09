@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Create an account · Donor Dashboard{% endblock %}
+{% block layout_class %}narrow{% endblock %}
+{% block content %}
+<div class="card form-card">
+  <h1>Create an account</h1>
+  <form method="post" class="stack">
+    {% csrf_token %}
+    {{ form.as_div }}
+    <button class="primary">Create account</button>
+  </form>
+  <p><a href="{% url 'login' %}">Back to sign in</a></p>
+</div>
+{% endblock %}

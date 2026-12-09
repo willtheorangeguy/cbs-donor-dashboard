@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% load static %}
+{% block title %}Connect CBS · Donor Dashboard{% endblock %}
+{% block scripts %}<script type="module" src="{% static 'connect.js' %}"></script>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Connect Canadian Blood Services</h1><p>Sign in inside the browser below. This session closes after sign-in or after 10 minutes.</p></div>
+  <form method="post" action="{% url 'cancel_connect' job.id %}">{% csrf_token %}<button>Close browser</button></form>
+</div>
+<div class="notice" id="browser-status" role="status">Starting the CBS browser.</div>
+<div id="browser-viewer" class="viewer" data-status="{% url 'connect_status' job.id %}" data-socket="/ws/cbs/{{ job.id }}/"></div>
+<div class="actions">
+  <a href="{% url 'dashboard' %}">Back to overview</a>
+  <a href="{% url 'import_dashboard' %}">Import dashboard text</a>
+</div>
+{% endblock %}

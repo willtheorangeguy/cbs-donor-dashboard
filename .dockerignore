@@ -1,0 +1,8 @@
+.git
+.env
+FIRST-RUN.txt
+.venv
+**/__pycache__
+*.sqlite3
+staticfiles
+backup*
