@@ -12,7 +12,7 @@ settings = {
     "CBS_SESSION_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
 }
 try:
-    with target.open("x", encoding="utf-8", opener=lambda path, flags: os.open(path, flags, 0o600)) as env:
+    with open(target, "x", encoding="utf-8", opener=lambda path, flags: os.open(path, flags, 0o600)) as env:
         env.write("".join(f"{name}={value}\n" for name, value in settings.items()))
         env.write("APP_ORIGIN=http://localhost:8080\n")
 except FileExistsError:
