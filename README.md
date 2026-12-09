@@ -73,6 +73,8 @@ For appointment reminders, use an appointments-only token. The appointment endpo
 
 ## Development
 
-Install `requirements.txt` in a Python virtual environment, set `DJANGO_SECRET_KEY`, and run `python manage.py test`. Without `POSTGRES_HOST`, Django uses SQLite for local development. Use Docker Compose to test PostgreSQL, Chromium, and the interactive browser viewer.
+Install `requirements-test.txt` in a Python virtual environment, set `DJANGO_SECRET_KEY` to a development value, and run `python manage.py test`. This runs the Django, OpenAPI contract, parser, import, scheduling, and browser authorization tests. Without `POSTGRES_HOST`, Django uses SQLite.
+
+The [Tests workflow](.github/workflows/tests.yml) runs on pushes to `main`, pull requests, and manual dispatches. It checks migrations and JavaScript, tests Python 3.13 and 3.14 on SQLite, and runs the same Django suite against PostgreSQL in a disposable Docker Compose project. The Compose job also runs Chromium smoke tests for login, manual import, charts, API tokens, the private browser display, and repeated CBS imports from synthetic pages. These jobs require no CBS account or repository secrets.
 
 The Chromium seccomp profile in `docker/` comes from the [Playwright project](https://github.com/microsoft/playwright/blob/v1.64.1/utils/docker/seccomp_profile.json). Its upstream [license](docker/Playwright-LICENSE.txt) and [notice](docker/Playwright-NOTICE.txt) are included.
