@@ -87,7 +87,9 @@ For appointment reminders, use an appointments-only token. The appointment endpo
 
 Install `requirements-test.txt` in a Python virtual environment, set `DJANGO_SECRET_KEY` to a development value, and run `python manage.py test`. This runs the Django, OpenAPI contract, parser, import, scheduling, and browser authorization tests. Without `POSTGRES_HOST`, Django uses SQLite.
 
-The [Tests workflow](.github/workflows/tests.yml) runs on pushes to `main`, pull requests, and manual dispatches. It checks migrations and JavaScript, tests Python 3.13 and 3.14 on SQLite, and runs the same Django suite against PostgreSQL in a disposable Docker Compose project. The Compose job also runs Chromium smoke tests for login, manual import, charts, API tokens, the private browser display, and repeated CBS imports from synthetic pages. These jobs require no CBS account or repository secrets.
+Run `node --test tests/firefox_capture.test.cjs` for the userscript unit and regression tests. They cover card parsing, duplicate imports, timeouts, rejected pages, and scheduled and manual refreshes.
+
+The [Tests workflow](.github/workflows/tests.yml) runs on pushes to `main`, pull requests, and manual dispatches. It checks migrations and the generated Compose file, runs Django and API tests on SQLite and PostgreSQL, and runs browser tests in disposable stacks. Chromium covers dashboard sign-in, manual imports, charts, tokens, and the browser bridge. Firefox loads a synthetic CBS page, runs the shipped userscript with a userscript-manager adapter, and verifies the readings in the paired account's database. CI uses synthetic data and needs no CBS credentials. Live CBS sign-in and userscript installation can be checked with the homelab setup above.
 
 The Chromium seccomp profile in `docker/` comes from the [Playwright project](https://github.com/microsoft/playwright/blob/v1.64.1/utils/docker/seccomp_profile.json). Its upstream [license](docker/Playwright-LICENSE.txt) and [notice](docker/Playwright-NOTICE.txt) are included.
 

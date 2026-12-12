@@ -43,6 +43,11 @@ jobs:
           python manage.py collectstatic --noinput
           node --check static/charts.js
           node --check static/connect.js
+          node --check static/cbs-capture.user.js
+          python deploy/generate.py
+          git diff --exit-code -- deploy/docker-compose.yml
+      - name: Run Firefox script unit and regression tests
+        run: node --test tests/firefox_capture.test.cjs
       - name: Run Django tests on SQLite
         run: python manage.py test --noinput
 
@@ -101,7 +106,7 @@ jobs:
           docker compose exec -T web python manage.py shell -c "from django.contrib.auth import get_user_model; get_user_model().objects.create_user('fixture-admin', is_staff=True)"
           docker compose exec -T web python manage.py pair_firefox fixture-admin
           docker compose exec -T firefox python3 - < "$GITHUB_WORKSPACE/scripts/firefox_smoke.py"
-          docker compose exec -T web python manage.py shell -c "from donors.models import MetricSnapshot as M; assert dict(M.objects.filter(owner__username='fixture-admin').values_list('metric','value')) == {'hemoglobin':142,'collection_volume':450}"
+          docker compose exec -T web python manage.py shell -c "from donors.models import MetricSnapshot as M; assert dict(M.objects.filter(owner__username='fixture-admin').values_list('metric','value')) == {'hemoglobin':146,'collection_volume':460}; from donors.models import Eligibility; assert Eligibility.objects.get(owner__username='fixture-admin', kind='blood').cbs_date.isoformat() == '2027-01-04'"
       - name: Remove the test stack
         if: always()
         run: cd "$RUNNER_TEMP" && docker compose down --volumes
