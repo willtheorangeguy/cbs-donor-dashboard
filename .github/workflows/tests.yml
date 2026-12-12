@@ -44,8 +44,7 @@ jobs:
           node --check static/charts.js
           node --check static/connect.js
           node --check static/cbs-capture.user.js
-          python deploy/generate.py
-          git diff --exit-code -- deploy/docker-compose.yml
+          python deploy/generate.py --check
       - name: Run Firefox script unit and regression tests
         run: node --test tests/firefox_capture.test.cjs
       - name: Run Django tests on SQLite

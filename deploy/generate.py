@@ -1,7 +1,9 @@
 """Generate the portable Compose file from the audited application and Firefox sources."""
+import argparse
 import base64
 import gzip
 import io
+import re
 from pathlib import Path
 import tarfile
 import textwrap
@@ -29,7 +31,17 @@ def inline_file(source, path, destination, mode="644"):
     return f"COPY --chmod={mode} <<'END_FILE' {destination}\n{(source / path).read_text(encoding='utf-8').rstrip()}\nEND_FILE"
 
 
-def generate():
+def uncompressed_recipe(recipe):
+    # Different zlib versions can encode the same source archive differently.
+    pattern = r"(?m)(^ +COPY <<'END_SOURCE' /tmp/app.b64\n)([A-Za-z0-9+/= \n]+?)(^ +END_SOURCE$)"
+    parts = re.split(pattern, recipe, maxsplit=1)
+    if len(parts) != 5:
+        raise ValueError("Missing embedded application archive")
+    before, start, archive, end, after = parts
+    return before + start, gzip.decompress(base64.b64decode(archive)), end + after
+
+
+def generate(check=False):
     web = """FROM python:3.13-slim-bookworm
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
@@ -51,8 +63,15 @@ CMD ["python","deploy/start_web.py"]
     template = (HERE / "standalone.template").read_text()
     for name, recipe in (("WEB", web), ("FIREFOX", firefox)):
         template = template.replace("@" + name + "@", textwrap.indent(recipe.replace("$", "$$").rstrip(), "        "))
-    (HERE / "docker-compose.yml").write_bytes(template.encode())
+    destination = HERE / "docker-compose.yml"
+    if check:
+        if uncompressed_recipe(destination.read_text(encoding="utf-8")) != uncompressed_recipe(template):
+            raise SystemExit("Standalone Compose file is out of date. Run python deploy/generate.py.")
+    else:
+        destination.write_bytes(template.encode())
 
 
 if __name__ == "__main__":
-    generate()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="Check whether the standalone file matches the source.")
+    generate(check=parser.parse_args().check)
