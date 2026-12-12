@@ -1,0 +1,39 @@
+INHERIT: .mkdocs-shared/shared/mkdocs.base.yml
+
+site_name: Donor Dashboard
+site_description: A private, self-hosted dashboard for Canadian Blood Services donors.
+site_author: willtheorangeguy
+site_url: https://williamvdg.me/cbs-donor-dashboard/
+
+repo_url: https://github.com/willtheorangeguy/cbs-donor-dashboard
+repo_name: willtheorangeguy/cbs-donor-dashboard
+edit_uri: edit/main/docs/
+
+nav:
+  - Donor Dashboard: index.md
+  - Getting started: getting-started.md
+  - Installation: installation.md
+  - Usage: usage.md
+  - Configuration: configuration.md
+  - Operations:
+      - Deployment: deployment.md
+      - Backup and restore: recovery.md
+      - Troubleshooting: troubleshooting.md
+      - FAQ: faq.md
+  - Reference:
+      - Architecture: architecture.md
+      - API: api.md
+      - Roadmap: roadmap.md
+  - Development:
+      - Development setup: development.md
+      - Testing: testing.md
+      - CI/CD: ci-cd.md
+  - About:
+      - MIT License: license.md
+      - Contributing: https://github.com/willtheorangeguy/.github/blob/main/CONTRIBUTING.md
+      - Code of Conduct: https://github.com/willtheorangeguy/.github/blob/main/CODE_OF_CONDUCT.md
+      - Security: https://github.com/willtheorangeguy/.github/blob/main/SECURITY.md
+
+exclude_docs: |
+  docs.instructions.md
+  internal/

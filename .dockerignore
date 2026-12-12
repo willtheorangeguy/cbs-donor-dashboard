@@ -6,3 +6,9 @@ FIRST-RUN.txt
 *.sqlite3
 staticfiles
 backup*
+
+# Documentation sources and local build artifacts
+docs
+overrides
+.mkdocs-shared
+site
