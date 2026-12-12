@@ -3,13 +3,19 @@ name: Publish release
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing published release tag to republish
+        required: true
+        type: string
 
 permissions:
   contents: write
   packages: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event.release.tag_name || inputs.tag }}
   cancel-in-progress: false
 
 jobs:
@@ -17,12 +23,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      RELEASE_TAG: ${{ github.event.release.tag_name }}
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
       COMPOSE_PROJECT_NAME: donor-release
     steps:
+      - name: Verify the release is published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh release view --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft -- "$RELEASE_TAG")" = false
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          ref: refs/tags/${{ github.event.release.tag_name || inputs.tag }}
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
@@ -33,10 +44,11 @@ jobs:
           docker compose -f "$RUNNER_TEMP/release/docker-compose.yml" config --quiet
       - name: Build release images
         run: |
+          revision=$(git rev-parse HEAD)
           cat > "$RUNNER_TEMP/release-labels.yml" <<EOF
           x-labels: &labels
             org.opencontainers.image.source: "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
-            org.opencontainers.image.revision: "${GITHUB_SHA}"
+            org.opencontainers.image.revision: "${revision}"
             org.opencontainers.image.version: "${RELEASE_TAG}"
           services:
             web:
@@ -56,7 +68,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker compose -f "$RUNNER_TEMP/release/docker-compose.yml" push web firefox
+          images=$(docker compose -f "$RUNNER_TEMP/release/docker-compose.yml" config --images)
+          mapfile -t release_images <<< "$images"
+          test "${#release_images[@]}" -eq 2
+          for image in "${release_images[@]}"; do
+            docker image push "$image"
+            docker manifest inspect "$image" > /dev/null
+          done
       - name: Attach deployment assets
         env:
           GH_TOKEN: ${{ github.token }}
