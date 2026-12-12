@@ -72,7 +72,7 @@ jobs:
           mapfile -t release_images <<< "$images"
           test "${#release_images[@]}" -eq 2
           for image in "${release_images[@]}"; do
-            docker image push "$image"
+            docker image push --platform linux/amd64 "$image"
             docker manifest inspect "$image" > /dev/null
           done
       - name: Attach deployment assets
