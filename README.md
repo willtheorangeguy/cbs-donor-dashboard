@@ -4,6 +4,8 @@ A private, self-hosted dashboard for Canadian Blood Services donors. It tracks h
 
 ## Single-file homelab install
 
+For a versioned install, download `donor-dashboard-compose.zip` from the [latest release](https://github.com/willtheorangeguy/cbs-donor-dashboard/releases/latest). Extract `docker-compose.yml` and `.env` into the same directory and run `docker compose up -d`. The release file pulls the prebuilt Linux AMD64 dashboard and Firefox images from GHCR. Both images use the release tag. If the GHCR packages are private, sign in with `docker login ghcr.io` using an account with package read access. The included `.env` sets deployment defaults. The app creates and stores its own secret on first startup.
+
 Download [docker-compose.yml](deploy/docker-compose.yml) into an empty directory and run `docker compose up -d` with Docker Compose v2.17 or newer and BuildKit. The file builds the dashboard and its Firefox worker from bundled application source. The first build needs internet access. SQLite, the Firefox profile, and the account pairing use separate named volumes.
 
 1. Run `docker compose exec web python manage.py bootstrap_invite` and use the code at http://localhost:8080/register/ to create your administrator account.
