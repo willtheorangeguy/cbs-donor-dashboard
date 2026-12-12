@@ -3,7 +3,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
+SECRET_KEY = (Path(os.environ["DJANGO_SECRET_KEY_FILE"]).read_text().strip()
+              if os.getenv("DJANGO_SECRET_KEY_FILE") else os.environ["DJANGO_SECRET_KEY"])
 DEBUG = os.getenv("DJANGO_DEBUG") == "1"
 APP_ORIGIN = os.getenv("APP_ORIGIN", "http://localhost:8080").rstrip("/")
 origin = urlsplit(APP_ORIGIN)
@@ -75,3 +76,5 @@ WHITENOISE_USE_FINDERS = DEBUG
 BROWSER_BRIDGE_URL = os.getenv("BROWSER_BRIDGE_URL", "")
 BROWSER_BRIDGE_KEY = os.getenv("BROWSER_BRIDGE_KEY", "")
 SYNC_INTERVAL_HOURS = max(1, int(os.getenv("SYNC_INTERVAL_HOURS", "24")))
+
+FIREFOX_PAIRING_DIR = os.getenv("FIREFOX_PAIRING_DIR", "")

@@ -37,11 +37,14 @@ services:
     restart: unless-stopped
     environment:
       <<: *app_env
+      FIREFOX_PAIRING_DIR: /pairing
       BROWSER_BRIDGE_URL: ws://worker:8765
       BROWSER_BRIDGE_KEY: ${BROWSER_BRIDGE_KEY:?Run scripts/setup.py first}
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8080}:8000"
+    volumes:
+      - firefox_pairing:/pairing
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -65,6 +68,22 @@ services:
       migrate:
         condition: service_completed_successfully
     networks: [database, bridge, egress]
+  donor-firefox:
+    build: ./docker/firefox-check
+    init: true
+    restart: unless-stopped
+    shm_size: 512m
+    environment:
+      DONOR_CAPTURE: "1"
+      SYNC_INTERVAL_HOURS: ${SYNC_INTERVAL_HOURS:-24}
+    ports:
+      - "127.0.0.1:6081:6080"
+    volumes:
+      - firefox_profile:/home/donor/profile
+      - firefox_pairing:/pairing:ro
+    depends_on:
+      - web
+    networks: [frontend]
 networks:
   frontend: {}
   database:
@@ -73,4 +92,6 @@ networks:
     internal: true
   egress: {}
 volumes:
+  firefox_pairing:
+  firefox_profile:
   postgres_data:

@@ -1,3 +1,4 @@
+from pathlib import Path
 from datetime import timedelta
 import secrets
 from zoneinfo import ZoneInfo
@@ -8,8 +9,11 @@ from django.contrib.auth import get_user_model, login
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import LoginView
 from django.core.cache import cache
+from django.core.management import call_command, CommandError
+from io import StringIO
 from django.core.paginator import Paginator
 from django.db import transaction
+from django.db.models import Max
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -70,6 +74,27 @@ def register(request):
     return render(request, "registration/register.html", {"form": form})
 
 
+def firefox_pairing(user):
+    if not settings.FIREFOX_PAIRING_DIR:
+        return None
+    token = Path(settings.FIREFOX_PAIRING_DIR) / "token"
+    if not token.is_file():
+        return "available" if user.is_staff else None
+    if ApiToken.objects.filter(owner=user, digest=token_digest(token.read_text().strip())).exists():
+        return "paired"
+    return None
+
+
+@login_required
+@require_POST
+def firefox_refresh(request):
+    if firefox_pairing(request.user) != "paired":
+        raise Http404
+    (Path(settings.FIREFOX_PAIRING_DIR) / "refresh").touch()
+    messages.success(request, "Firefox refresh requested. Reload this overview in about 30 seconds.")
+    return redirect("dashboard")
+
+
 @login_required
 def dashboard(request):
     all_records = Donation.objects.filter(owner=request.user)
@@ -116,13 +141,24 @@ def dashboard(request):
     appointments = Appointment.objects.filter(
         owner=request.user, status="scheduled", starts_at__gte=timezone.now(),
     )[:10]
+    card_updates = [
+        model.objects.filter(owner=request.user).aggregate(latest=Max("observed_at"))["latest"]
+        for model in (MetricSnapshot, Eligibility)
+    ]
+    can_connect = bool(
+        not settings.FIREFOX_PAIRING_DIR and settings.BROWSER_BRIDGE_URL and settings.BROWSER_BRIDGE_KEY
+    )
     return render(request, "dashboard.html", {
+        "firefox_pairing": firefox_pairing(request.user),
+        "firefox_status": cache.get(f"firefox:{request.user.pk}", "Open the Firefox viewer and check that the import script is installed and the CBS dashboard is open."),
+        "card_update": max(filter(None, card_updates), default=None),
         "metrics": current, "eligibility": list(eligibility_for(request.user)),
         "has_trends": any(metric["reading_count"] for metric in current),
-        "history": rows, "history_page": page, "appointments": appointments, "sync": sync_data(request.user),
+        "history": rows, "history_page": page, "appointments": appointments,
+        "sync": sync_data(request.user) if can_connect else None,
         "types": DonationType.choices, "kind": kind, "timezone": zone,
         "periods": [(key, label) for key, (label, _) in TREND_PERIODS.items()], "period": period,
-        "can_connect": bool(settings.BROWSER_BRIDGE_URL and settings.BROWSER_BRIDGE_KEY),
+        "can_connect": can_connect,
     })
 
 
@@ -382,4 +418,18 @@ def sync_now(request):
 def disconnect_cbs(request):
     disconnect(request.user)
     messages.info(request, "CBS disconnected.")
+    return redirect("dashboard")
+
+
+@login_required
+@require_POST
+def pair_firefox(request):
+    if not settings.FIREFOX_PAIRING_DIR or not request.user.is_staff:
+        raise Http404
+    output = StringIO()
+    try:
+        call_command("pair_firefox", request.user.get_username(), stdout=output)
+        messages.success(request, output.getvalue().strip())
+    except CommandError as error:
+        messages.error(request, str(error))
     return redirect("dashboard")

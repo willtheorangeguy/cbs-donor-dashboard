@@ -8,6 +8,7 @@ FROM base AS viewer
 RUN apt-get update && apt-get download novnc && dpkg-deb -x novnc_*.deb /novnc
 
 FROM base AS web
+RUN install -d -m 700 -o dashboard -g dashboard /pairing
 COPY . .
 COPY --from=viewer /novnc/usr/share/novnc/core /app/static/vendor/novnc/core
 COPY --from=viewer /novnc/usr/share/novnc/vendor /app/static/vendor/novnc/vendor

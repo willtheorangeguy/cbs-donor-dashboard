@@ -1,0 +1,49 @@
+# Donor Dashboard. Save this file in an empty directory and run docker compose up -d.
+# Register the first account with: docker compose exec web python manage.py bootstrap_invite
+# Pair Firefox on the overview, then sign in to CBS in http://localhost:6081/vnc.html
+# Viewer password: docker compose exec firefox cat /tmp/viewer-password
+name: donor-homelab
+services:
+  web:
+    restart: unless-stopped
+    init: true
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8080}
+      SQLITE_PATH: /data/dashboard.sqlite3
+      DJANGO_SECRET_KEY_FILE: /data/django-secret
+      FIREFOX_PAIRING_DIR: /pairing
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8080}:8000"
+    volumes:
+      - dashboard:/data
+      - pairing:/pairing
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8000/health/',timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    build:
+      dockerfile_inline: |
+@WEB@
+  firefox:
+    restart: unless-stopped
+    init: true
+    shm_size: 512m
+    environment:
+      DONOR_CAPTURE: "1"
+      SYNC_INTERVAL_HOURS: ${SYNC_INTERVAL_HOURS:-24}
+    depends_on:
+      web:
+        condition: service_healthy
+    volumes:
+      - firefox_profile:/home/donor/profile
+      - pairing:/pairing:ro
+    ports:
+      - "127.0.0.1:${VIEWER_PORT:-6081}:6080"
+    build:
+      dockerfile_inline: |
+@FIREFOX@
+volumes:
+  dashboard:
+  firefox_profile:
+  pairing:

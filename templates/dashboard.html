@@ -9,11 +9,20 @@
 <section class="sync-bar" aria-labelledby="cbs-title">
   <div>
     <h2 id="cbs-title">Canadian Blood Services</h2>
-    <p>{{ sync.label }}{% if sync.last_success_at %} · Updated {{ sync.last_success_at|timezone:timezone|date:"M j, Y, g:i a" }}{% endif %}</p>
-    {% if sync.job == 'queued' or sync.job == 'running' %}<p>Sync in progress. Refresh this page to check again.</p>{% endif %}
-    {% if sync.detail %}<p>{{ sync.detail }}</p>{% endif %}
+    {% if card_update %}<p>Latest CBS summary import &middot; {{ card_update|timezone:timezone|date:"M j, Y, g:i a" }}</p>{% endif %}
+    {% if firefox_pairing == "paired" %}<p>{{ firefox_status }}</p>{% endif %}
+    {% if can_connect %}
+      <p>{{ sync.label }}{% if sync.last_success_at %} &middot; Updated {{ sync.last_success_at|timezone:timezone|date:"M j, Y, g:i a" }}{% endif %}</p>
+      {% if sync.job == 'queued' or sync.job == 'running' %}<p>Sync in progress. Refresh this page to check again.</p>{% endif %}
+      {% if sync.detail %}<p>{{ sync.detail }}</p>{% endif %}
+    {% endif %}
   </div>
   <div class="actions">
+    {% if firefox_pairing == "paired" %}
+    <form method="post" action="{% url 'firefox_refresh' %}">{% csrf_token %}<button>Refresh Firefox</button></form>
+    {% elif firefox_pairing == "available" %}
+    <form method="post" action="{% url 'pair_firefox' %}">{% csrf_token %}<button>Pair Firefox with my account</button></form>
+    {% endif %}
     <a class="button" href="{% url 'import_dashboard' %}">Import dashboard text</a>
     {% if can_connect %}
     {% if sync.status == 'connected' or sync.status == 'partial' or sync.status == 'error' %}

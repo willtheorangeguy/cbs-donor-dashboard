@@ -2,7 +2,19 @@
 
 A private, self-hosted dashboard for Canadian Blood Services donors. It tracks hemoglobin, bleed time, collection volume, next-donation dates, and appointments. Each donor signs in to their own app account and connects their own CBS account. The project is independent of Canadian Blood Services.
 
-## Run on a homelab
+## Single-file homelab install
+
+Download [docker-compose.yml](deploy/docker-compose.yml) into an empty directory and run `docker compose up -d` with Docker Compose v2.17 or newer and BuildKit. The file builds the dashboard and its Firefox worker from bundled application source. The first build needs internet access. SQLite, the Firefox profile, and the account pairing use separate named volumes.
+
+1. Run `docker compose exec web python manage.py bootstrap_invite` and use the code at http://localhost:8080/register/ to create your administrator account.
+2. On the dashboard, select **Pair Firefox with my account**. This assigns the installation's browser to one donor. Pairing is also available from the host with `docker compose exec web python manage.py pair_firefox USERNAME`.
+3. Run `docker compose exec firefox cat /tmp/viewer-password` and open http://localhost:6081/vnc.html. Enter the viewer password. In the remote Firefox setup tab at http://127.0.0.1:8090/ install Tampermonkey and the paired import script once. Then sign in to CBS inside Firefox. Leave its English MyAccount dashboard tab open.
+4. Refresh the local overview to check **Latest CBS summary import**. Close the viewer. Firefox runs in the container and refreshes the page every 24 hours, configurable with `SYNC_INTERVAL_HOURS`. When CBS expires your login, sign in again through the viewer. Firefox imports the three summary measurements and eligibility dates. Dated history and appointments require a separate source.
+
+Both ports default to loopback. For a remote host, use `ssh -L 8080:127.0.0.1:8080 -L 6081:127.0.0.1:6081 user@host` from your workstation. To change host ports, set `APP_PORT`, `APP_ORIGIN`, and `VIEWER_PORT` as needed. Back up the standalone volumes together with the stack stopped for a consistent backup. They contain donor records, deployment credentials, and the signed-in Firefox profile. To upgrade, replace the Compose file and run `docker compose up -d --build` in the same project. Maintainers regenerate the file with `python deploy/generate.py` after source changes.
+
+## Repository deployment with PostgreSQL
+
 
 With Docker and Docker Compose installed, run these commands from this directory. The setup script requires Python 3 and creates the deployment secrets in `.env` once.
 
@@ -78,3 +90,28 @@ Install `requirements-test.txt` in a Python virtual environment, set `DJANGO_SEC
 The [Tests workflow](.github/workflows/tests.yml) runs on pushes to `main`, pull requests, and manual dispatches. It checks migrations and JavaScript, tests Python 3.13 and 3.14 on SQLite, and runs the same Django suite against PostgreSQL in a disposable Docker Compose project. The Compose job also runs Chromium smoke tests for login, manual import, charts, API tokens, the private browser display, and repeated CBS imports from synthetic pages. These jobs require no CBS account or repository secrets.
 
 The Chromium seccomp profile in `docker/` comes from the [Playwright project](https://github.com/microsoft/playwright/blob/v1.64.1/utils/docker/seccomp_profile.json). Its upstream [license](docker/Playwright-LICENSE.txt) and [notice](docker/Playwright-NOTICE.txt) are included.
+
+### Automatic imports from Firefox on the dashboard host
+
+Use a personal Firefox profile with Tampermonkey installed. Open http://localhost:8080/static/cbs-capture.user.js and install the userscript. In the dashboard's **API** page create a token with only **Import CBS dashboard cards** selected. Open your own English CBS MyAccount dashboard, then choose **Connect this donor profile** in Tampermonkey's menu and enter that token. Use a separate browser profile for each donor.
+
+The script reads visible summary measurements and eligibility dates on each dashboard visit and while the tab stays open. Refresh the CBS page to load newer readings. Refresh the local overview to see imported values. Manual overrides take precedence. Closing Firefox stops capture. Revoke the token under **API** to disconnect.
+
+### Test MyAccount sign-in from a headless Debian host
+
+From the project directory on the Debian LXC, build and start the optional Firefox ESR viewer. Docker runs Firefox on a virtual display and prints a temporary viewer password.
+
+```sh
+docker build -t donor-firefox-check ./docker/firefox-check
+docker run --rm --init --name donor-firefox-check --shm-size=512m -p 127.0.0.1:6080:6080 donor-firefox-check
+```
+
+On your workstation, open an SSH tunnel, substituting your LXC login and address.
+
+```sh
+ssh -N -L 16080:127.0.0.1:6080 user@debian-lxc
+```
+
+Open http://127.0.0.1:16080/vnc.html, choose Connect, and enter the temporary viewer password. Sign in to CBS inside Firefox. Reaching your donor dashboard confirms that interactive sign-in works from the LXC. This diagnostic uses a disposable private browser session. It does not configure scheduled imports. Close Firefox or stop the container after the test.
+
+The repository deployment also starts the integrated Firefox worker by default. Follow the pairing and CBS sign-in steps above, using the service name `donor-firefox` when retrieving the viewer password.

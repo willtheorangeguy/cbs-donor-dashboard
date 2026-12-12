@@ -80,3 +80,28 @@ jobs:
       - name: Remove the disposable stack
         if: always()
         run: docker compose down --volumes
+  portable:
+    name: Standalone Compose and Firefox capture
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: donor-ci-portable
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build from the single distribution file
+        run: |
+          cp deploy/docker-compose.yml "$RUNNER_TEMP/docker-compose.yml"
+          cd "$RUNNER_TEMP"
+          docker compose up -d --build --wait
+      - name: Capture a synthetic donor dashboard in Firefox
+        run: |
+          cd "$RUNNER_TEMP"
+          docker compose exec -T web python manage.py shell -c "from django.contrib.auth import get_user_model; get_user_model().objects.create_user('fixture-admin', is_staff=True)"
+          docker compose exec -T web python manage.py pair_firefox fixture-admin
+          docker compose exec -T firefox python3 - < "$GITHUB_WORKSPACE/scripts/firefox_smoke.py"
+          docker compose exec -T web python manage.py shell -c "from donors.models import MetricSnapshot as M; assert dict(M.objects.filter(owner__username='fixture-admin').values_list('metric','value')) == {'hemoglobin':142,'collection_volume':450}"
+      - name: Remove the test stack
+        if: always()
+        run: cd "$RUNNER_TEMP" && docker compose down --volumes

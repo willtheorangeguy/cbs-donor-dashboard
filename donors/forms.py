@@ -85,7 +85,7 @@ class DashboardImportForm(forms.Form):
 
 class TokenForm(forms.Form):
     name = forms.CharField(max_length=80)
-    scopes = forms.MultipleChoiceField(choices=list(SCOPES.items()), widget=forms.CheckboxSelectMultiple)
+    scopes = forms.MultipleChoiceField(choices=[*SCOPES.items(), ("capture", "Import CBS dashboard cards")], widget=forms.CheckboxSelectMultiple)
 
 
 class PreferencesForm(forms.Form):

@@ -3,8 +3,15 @@ from functools import wraps
 import hashlib
 
 from django.http import JsonResponse
+from django.core.cache import cache
 from django.utils.dateparse import parse_datetime
-from django.views.decorators.http import require_safe
+from django.views.decorators.http import require_http_methods
+from django.views.decorators.csrf import csrf_exempt
+from django.db import transaction
+
+from .importer import apply_data
+from .jobs import lock_owner
+from .portal import dashboard_data
 
 from .data import METRICS, appointment_data, eligibility_for, latest_reading, observations, reading, sync_data
 from .models import ApiToken, Appointment, Donation, DonationType
@@ -14,10 +21,10 @@ def token_digest(secret):
     return hashlib.sha256(secret.encode()).hexdigest()
 
 
-def grant(scope):
+def grant(scope, methods=("GET", "HEAD")):
     def decorator(view):
         @wraps(view)
-        @require_safe
+        @require_http_methods(methods)
         def wrapped(request, *args, **kwargs):
             auth = request.headers.get("Authorization", "")
             token = None
@@ -125,3 +132,42 @@ def sync_status(request, owner):
     result = sync_data(owner)
     del result["browser_ready"]
     return JsonResponse(result)
+
+
+@csrf_exempt
+@grant("capture", methods=("POST",))
+def capture(request, owner):
+    if request.content_type != "text/plain" or len(request.body) > 4096:
+        return JsonResponse({"error": "Expected dashboard card text."}, status=400)
+    try:
+        data = dashboard_data(request.body.decode("utf-8"))
+    except UnicodeDecodeError:
+        return JsonResponse({"error": "Expected UTF-8."}, status=400)
+    data.metrics = {key: value for key, value in data.metrics.items() if value is not None}
+    data.eligibility = {key: day for key, day in data.eligibility.items() if day is not None}
+    if not data.recognized:
+        return JsonResponse({"error": "No readable dashboard cards."}, status=422)
+    with transaction.atomic():
+        lock_owner(owner.pk)
+        apply_data(owner.pk, data)
+    return JsonResponse({"imported": len(data.metrics) + len(data.eligibility)})
+
+
+FIREFOX_STATES = {
+    "rejected": "CBS rejected the Firefox request. Imports are paused. Save the support ID shown in the viewer for CBS support.",
+    "sign_in": "Sign in to CBS in the Firefox viewer to resume imports.",
+    "missing_tab": "Open the English CBS MyAccount dashboard in the Firefox viewer.",
+    "empty": "Firefox is on the dashboard but cannot read the summary cards.",
+    "ready": "Firefox is connected and checking for updates.",
+    "error": "Firefox could not complete the import. Check the viewer.",
+}
+
+
+@csrf_exempt
+@grant("capture", methods=("POST",))
+def firefox_status(request, owner):
+    state = request.body.decode("ascii", errors="replace")
+    if state not in FIREFOX_STATES:
+        return JsonResponse({"error": "Unknown Firefox status."}, status=400)
+    cache.set(f"firefox:{owner.pk}", FIREFOX_STATES[state], 90)
+    return JsonResponse({"ok": True})
